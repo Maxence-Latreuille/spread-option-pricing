@@ -224,3 +224,6 @@ rapport.tex
 
 # Personal course notebooks (kept local)
 notebooks/cours_*.ipynb
+
+# Report figures (generated locally)
+docs/rapport_rvp1/figures/
