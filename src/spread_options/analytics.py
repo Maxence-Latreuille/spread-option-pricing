@@ -15,6 +15,7 @@ def bs_delta(S0, K, T, r, sigma):
     d1 = (np.log(S0 / K) + (r + sigma**2 / 2) * T) / (sigma * np.sqrt(T))
     return norm.cdf(d1) # delta = N(d1)
 
+
 def exact_spread_call(S1_0, S2_0, K, T, r, sigma1, sigma2, rho, n_points=32):
     """Spread call under bivariate GBM: conditional Black-Scholes averaged over the WTI shock (Gauss-Hermite)."""
     # --- Part 1: Gauss-Hermite points z_i and weights w_i for Z2 ~ N(0, 1)
@@ -75,6 +76,7 @@ def exact_spread_deltas(S1_0, S2_0, K, T, r, sigma1, sigma2, rho, n_points=32):
     return delta1, delta2
 
 
+
 def margrabe_call(S1_0, S2_0, T, sigma1, sigma2, rho):
     """Margrabe price of the option to exchange asset 2 for asset 1 (spread call with K = 0)."""
     # volatility of the ratio S1/S2: the two vols add up, minus what moves together
@@ -90,6 +92,7 @@ def margrabe_deltas(S1_0, S2_0, T, sigma1, sigma2, rho):
     d2 = d1 - sigma_hat * np.sqrt(T)
     # the extra terms from d1 and d2 cancel since S1*n(d1) = S2*n(d2), so only N(d1) and -N(d2) remain
     return norm.cdf(d1), -norm.cdf(d2) # delta1, delta2
+
 
 def kirk_call(S1_0, S2_0, K, T, r, sigma1, sigma2, rho):
     """Kirk approximation of a spread call: Margrabe with asset 2 replaced by 'asset 2 + K'."""
@@ -107,6 +110,8 @@ def kirk_deltas(S1_0, S2_0, K, T, r, sigma1, sigma2, rho, h=0.01):
     delta2 = (price(S1_0, S2_0 + h) - price(S1_0, S2_0 - h)) / (2 * h)
     return delta1, delta2
 
+#étudier la diff entre kirk diff finies et la valeur exacte montrant pourquoi ca marche pas
+
 
 def bjerksund_stensland_call(S1_0, S2_0, K, T, r, sigma1, sigma2, rho):
     """Bjerksund-Stensland (2014) spread call: Kirk's exercise rule, but asset 2 and K each get their own probability."""
@@ -121,6 +126,28 @@ def bjerksund_stensland_call(S1_0, S2_0, K, T, r, sigma1, sigma2, rho):
     d3 = (L + (-sigma1**2 / 2 + b**2 * sigma2**2 / 2) * T) / den
     # receive asset 1, give back asset 2, pay K: each weighted by its own probability
     return S1_0 * norm.cdf(d1) - S2_0 * norm.cdf(d2) - K * np.exp(-r * T) * norm.cdf(d3)
+
+def bjerksund_stensland_deltas(S1_0, S2_0, K, T, r, sigma1, sigma2, rho):
+    """Bjerksund-Stensland (2014) spread call deltas: direct approximation using Kirk's exercise rule."""
+    if K < 0: # negative strike: apply parity and swap the two assets
+        d1, d2 = bjerksund_stensland_deltas(S2_0, S1_0, -K, T, r, sigma2, sigma1, rho)
+        return 1 + d2, -1 + d1
+
+    # --- Part 1: composite asset and effective volatility
+    B0 = S2_0 + K * np.exp(-r * T) # same 'asset 2 + K' as in Kirk
+    b = S2_0 / B0 # share of B0 that moves (Kirk's w)
+    sigma = np.sqrt(sigma1**2 - 2 * rho * sigma1 * sigma2 * b + sigma2**2 * b**2)
+
+    # --- Part 2: exercise probabilities for the two assets
+    L = np.log(S1_0 / B0)
+    den = sigma * np.sqrt(T)
+    d1 = (L + (sigma1**2 / 2 - b * rho * sigma1 * sigma2 + b**2 * sigma2**2 / 2) * T) / den
+    d2 = (L + (-sigma1**2 / 2 + rho * sigma1 * sigma2 + b**2 * sigma2**2 / 2 - b * sigma2**2) * T) / den
+
+    # --- Part 3: direct approximation of the deltas
+    delta1 = norm.cdf(d1) # units of asset 1 to hold
+    delta2 = -norm.cdf(d2) # units of asset 2 to hold
+    return delta1, delta2
 
 
 def ldz_integral(C, D, eps):
@@ -158,3 +185,33 @@ def ldz_call(S1_0, S2_0, K, T, r, sigma1, sigma2, rho):
     # --- Part 4: receive the Brent, give the WTI, pay K, each with its own probability
     I1, I2, I3 = ldz_integral(C1, D1, eps), ldz_integral(C2, D2, eps), ldz_integral(C3, D3, eps)
     return S1_0 * I1 - S2_0 * I2 - K * np.exp(-r * T) * I3
+
+def ldz_deltas(S1_0, S2_0, K, T, r, sigma1, sigma2, rho):
+    """Li-Deng-Zhou (2008) spread call deltas: direct approximation using the quadratic exercise boundary."""
+    if K < 0: # negative strike: apply parity and swap the two assets
+        d1, d2 = ldz_deltas(S2_0, S1_0, -K, T, r, sigma2, sigma1, rho)
+        return 1 + d2, -1 + d1
+
+    # --- Part 1: log prices at maturity
+    mu1 = np.log(S1_0) + (r - 0.5 * sigma1**2) * T
+    mu2 = np.log(S2_0) + (r - 0.5 * sigma2**2) * T
+    nu1, nu2 = sigma1 * np.sqrt(T), sigma2 * np.sqrt(T)
+    R = np.exp(mu2) # median WTI at maturity
+    s = nu1 * np.sqrt(1 - rho**2) # conditional std of ln S1T
+
+    # --- Part 2: quadratic approximation of the exercise boundary
+    C3 = (mu1 - np.log(R + K)) / s
+    D3 = (rho * nu1 - nu2 * R / (R + K)) / s
+    eps = -0.5 * nu2**2 * R * K / (R + K)**2 / s # zero when K = 0 -> Margrabe
+
+    # --- Part 3: shifted parabolas for the Brent and WTI terms
+    C1 = C3 + D3 * rho * nu1 + eps * rho**2 * nu1**2 + np.sqrt(1 - rho**2) * nu1
+    D1 = D3 + 2 * rho * nu1 * eps
+    C2 = C3 + D3 * nu2 + eps * nu2**2
+    D2 = D3 + 2 * nu2 * eps
+
+    # --- Part 4: direct approximation of the deltas
+    delta1 = ldz_integral(C1, D1, eps) # units of Brent to hold
+    delta2 = -ldz_integral(C2, D2, eps) # units of WTI to hold
+    return delta1, delta2
+    
