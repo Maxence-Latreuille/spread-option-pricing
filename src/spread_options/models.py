@@ -175,4 +175,58 @@ def merton_terminal_prices_from_shocks(S0, T, mu, sigma, lambda_j, mu_j, sigma_j
 
 def simulate_merton_terminal_prices(S0, T, mu, sigma, lambda_j, mu_j, sigma_j, n_paths=100_000, seed=23):
     """Draw terminal prices under the Merton model."""
+    rng = np.random.default_rng(seed)
+    Z = rng.standard_normal(n_paths)
+    Z_j = rng.standard_normal(n_paths)
+    N = rng.poisson(lambda_j * T, n_paths)
+    return merton_terminal_prices_from_shocks(S0, T, mu, sigma, lambda_j, mu_j, sigma_j, Z, N, Z_j)
+
+
+def merton_paths_from_shocks(S0, mu, sigma, lambda_j, mu_j, sigma_j, obs_times, Z, N, Z_j):
+    """Build Merton paths at the observation dates from given shocks."""
+    n = len(obs_times)
+    St = np.zeros((Z.shape[0], n))
+    St[:, 0] = S0
     
+    for i in range(1, n):
+        dt = obs_times[i] - obs_times[i-1]
+        St[:, i] = merton_terminal_prices_from_shocks(St[:, i-1], dt, mu, sigma, lambda_j, mu_j, sigma_j, Z[:, i], N[:, i], Z_j[:, i])
+        
+    return St
+
+
+def simulate_merton_paths(S0, mu, sigma, lambda_j, mu_j, sigma_j, obs_times, n_paths=100_000, seed=23):
+    """Simulate Merton paths: one row per scenario."""
+    rng = np.random.default_rng(seed)
+    shape = (n_paths, len(obs_times))
+    dt = np.diff(obs_times, prepend=0)
+    
+    Z = rng.standard_normal(shape) # Brownian shocks
+    Z_j = rng.standard_normal(shape) # jump size shocks
+    N = rng.poisson(lambda_j * dt, shape) # number of jumps per interval
+    return merton_paths_from_shocks(S0, mu, sigma, lambda_j, mu_j, sigma_j, obs_times, Z, N, Z_j)
+
+
+def simulate_bivariate_merton_paths(S1_0, S2_0, mu,sigma1, sigma2, lambda_j1, mu_j1, sigma_j1, lambda_j2, mu_j2, sigma_j2, rho, obs_times, n_paths=100_000, seed=23):
+    """Simulate two correlated assets under the Merton model."""
+    rng = np.random.default_rng(seed)
+    shape = (n_paths, len(obs_times))
+    dt = np.diff(obs_times, prepend=0)
+
+    # Correlated Brownian shocks
+    Z1 = rng.standard_normal(shape)
+    Z_indep = rng.standard_normal(shape) 
+    Z2 = rho * Z1 + np.sqrt(1 - rho**2) * Z_indep
+
+    # Independent jump size shocks
+    Z_j1 = rng.standard_normal(shape)
+    Z_j2 = rng.standard_normal(shape)
+
+    # Independent jump counts
+    N_1 = rng.poisson(lambda_j1 * dt, shape)
+    N_2 = rng.poisson(lambda_j2 * dt, shape) 
+
+    # Simulate both assets
+    S1 = merton_paths_from_shocks(S1_0, mu, sigma1, lambda_j1, mu_j1, sigma_j1, obs_times, Z1, N_1, Z_j1)
+    S2 = merton_paths_from_shocks(S2_0, mu, sigma2, lambda_j2, mu_j2, sigma_j2, obs_times, Z2, N_2, Z_j2)
+    return S1, S2
