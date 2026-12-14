@@ -44,3 +44,104 @@ def simulate_bivariate_gbm_paths(S1_0, S2_0, mu, sigma1, sigma2, rho, obs_times,
     S1 = gbm_paths_from_shocks(S1_0, mu, sigma1, obs_times, Z1) # each leg is the usual GBM
     S2 = gbm_paths_from_shocks(S2_0, mu, sigma2, obs_times, Z2)
     return S1, S2
+
+
+#modèle de bachelier
+
+def bachelier_terminal_prices_from_shocks(S0, T, mu, sigma, Z):
+    """Build terminal prices under the Bachelier model from given shocks."""
+    St = S0 + mu*T + sigma*np.sqrt(T)*Z
+    return St
+
+
+def simulate_bachelier_terminal_prices(S0, T, mu, sigma, n_paths=100_000, seed=23):
+    """Draw terminal prices under the Bachelier model."""
+    rng = np.random.default_rng(seed)
+    Z = rng.standard_normal(n_paths)
+    return bachelier_terminal_prices_from_shocks(S0, T, mu, sigma, Z)
+
+
+def bachelier_paths_from_shocks(S0, mu, sigma, obs_times, Z):
+    """Build Bachelier paths at the observation dates from given shocks."""
+    n = len(obs_times)
+    St = np.zeros((Z.shape[0], n))
+    St[:, 0] = S0
+
+    for i in range(1, n):
+        dt = obs_times[i] - obs_times[i-1]
+        dS = mu * dt + sigma * np.sqrt(dt) * Z[:, i]
+        St[:, i] = St[:, i-1] + dS
+
+    return St
+
+
+def simulate_bachelier_paths(S0, mu, sigma, obs_times, n_paths=100_000, seed=23):
+    """Simulate Bachelier paths with drift mu: one row per scenario."""
+    rng = np.random.default_rng(seed)
+    Z = rng.standard_normal((n_paths, len(obs_times)))
+    return bachelier_paths_from_shocks(S0, mu, sigma, obs_times, Z)
+
+
+def simulate_bivariate_bachelier_paths(S1_0, S2_0, mu, sigma1, sigma2, rho, obs_times, n_paths=100_000, seed=23):
+    """Simulate two correlated Bachelier paths."""
+    rng = np.random.default_rng(seed)
+    shape = (n_paths, len(obs_times))
+
+    Z1 = rng.standard_normal(shape) # shocks of asset 1
+    Z_indep = rng.standard_normal(shape) # shocks independent of Z1
+
+    # mix: keeps variance 1 and gives corr(Z1, Z2) = rho
+    Z2 = rho * Z1 + np.sqrt(1 - rho**2) * Z_indep
+
+    S1 = bachelier_paths_from_shocks(S1_0, mu, sigma1, obs_times, Z1)
+    S2 = bachelier_paths_from_shocks(S2_0, mu, sigma2, obs_times, Z2)
+
+    return S1, S2
+
+
+#modèle de Heston
+
+def heston_paths_from_shocks(S0, mu, v0, kappa, theta, xi, obs_times, Z_S, Z_v):
+    """Build Heston paths from given correlated normal shocks."""
+    n = len(obs_times)
+    St = np.zeros((Z_S.shape[0], n))
+    vt = np.zeros((Z_v.shape[0], n))
+    St[:, 0] = S0
+    vt[:, 0] = v0
+
+    for i in range(1, n):
+        dt = obs_times[i] - obs_times[i-1]
+        vt[:, i]= vt[:, i-1] + kappa*(theta-np.maximum(vt[:, i-1],0))*dt + xi*np.sqrt(np.maximum(vt[:, i-1],0)*dt)*Z_v[:,i]
+        St[:, i] = St[:, i-1]*np.exp((mu-np.maximum(vt[:, i-1],0)/2)*dt + np.sqrt(np.maximum(vt[:, i-1],0)*dt)*Z_S[:,i])
+    
+    return St, vt
+
+
+def simulate_heston_paths(S0, mu, v0, kappa, theta, xi, rho_sv, obs_times, n_paths=100_000, seed=23):
+    """Simulate asset and variance paths under the Heston model."""
+    rng = np.random.default_rng(seed)
+    shape = (n_paths, len(obs_times))
+
+    Z_S = rng.standard_normal(shape) # price shocks
+    Z_indep = rng.standard_normal(shape) # shocks independent of Z_S
+
+    # mix: keeps variance 1 and gives corr(Z_S, Z_v) = rho_sv
+    Z_v = rho_sv * Z_S + np.sqrt(1 - rho_sv**2) * Z_indep
+
+    return heston_paths_from_shocks(S0, mu, v0, kappa, theta, xi, obs_times, Z_S, Z_v)
+
+
+def simulate_heston_terminal_prices(S0, T, mu, v0, kappa, theta, xi, rho_sv, n_steps=252, n_paths=100_000, seed=23):
+    """Simulate terminal asset prices under the Heston model."""
+    obs_times = np.linspace(0, T, n_steps + 1)
+    St, vt = simulate_heston_paths(S0, mu, v0, kappa, theta, xi, rho_sv, obs_times, n_paths, seed)
+    return St[:, -1]
+
+
+def simulate_bivariate_heston_paths(S1_0, S2_0, mu, v01, kappa1, theta1, xi1, v02, kappa2, theta2, xi2, rho_s1s2, rho_s1v1, rho_s2v2, rho_s1v2, rho_s2v1, rho_v1v2, obs_times, n_paths=100_000, seed=23):
+    """Simulate two correlated assets under the Heston model."""
+
+
+
+#modèle de Merton
+    
