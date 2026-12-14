@@ -140,8 +140,39 @@ def simulate_heston_terminal_prices(S0, T, mu, v0, kappa, theta, xi, rho_sv, n_s
 
 def simulate_bivariate_heston_paths(S1_0, S2_0, mu, v01, kappa1, theta1, xi1, v02, kappa2, theta2, xi2, rho_s1s2, rho_s1v1, rho_s2v2, rho_s1v2, rho_s2v1, rho_v1v2, obs_times, n_paths=100_000, seed=23):
     """Simulate two correlated assets under the Heston model."""
+    # Build the correlation matrix for the four Brownian motions
+    R = np.array([
+    [1, rho_s1s2, rho_s1v1, rho_s1v2],
+    [rho_s1s2, 1, rho_s2v1, rho_s2v2],
+    [rho_s1v1, rho_s2v1, 1, rho_v1v2],
+    [rho_s1v2, rho_s2v2, rho_v1v2, 1]])
 
+    # Cholesky decomposition: R = L @ L.T
+    L = np.linalg.cholesky(R)
+
+    # Generate independent standard normal shocks
+    rng = np.random.default_rng(seed)
+    Z = rng.standard_normal((4, n_paths, len(obs_times)))
+
+    # Build correlated shocks
+    Z_corr = np.einsum("ij,jkl->ikl", L, Z)
+    Z_S1, Z_S2, Z_v1, Z_v2 = Z_corr
+
+    # Simulate each asset and its variance
+    S1, v1 = heston_paths_from_shocks(S1_0, mu, v01, kappa1, theta1, xi1, obs_times, Z_S1, Z_v1)
+    S2, v2 = heston_paths_from_shocks(S2_0, mu, v02, kappa2, theta2, xi2, obs_times, Z_S2, Z_v2)
+    return S1, S2, v1, v2
 
 
 #modèle de Merton
+
+def merton_terminal_prices_from_shocks(S0, T, mu, sigma, lambda_j, mu_j, sigma_j, Z, N, Z_j):
+    """Build terminal prices under the Merton model from given shocks."""
+    kappa = np.exp(mu_j+(1/2)*sigma_j**2)-1
+    J = N*mu_j + sigma_j*np.sqrt(N)*Z_j
+    return S0*np.exp((mu-lambda_j*kappa-(1/2)*sigma**2)*T+sigma*np.sqrt(T)*Z+J)
+    
+
+def simulate_merton_terminal_prices(S0, T, mu, sigma, lambda_j, mu_j, sigma_j, n_paths=100_000, seed=23):
+    """Draw terminal prices under the Merton model."""
     
