@@ -214,4 +214,13 @@ def ldz_deltas(S1_0, S2_0, K, T, r, sigma1, sigma2, rho):
     delta1 = ldz_integral(C1, D1, eps) # units of Brent to hold
     delta2 = -ldz_integral(C2, D2, eps) # units of WTI to hold
     return delta1, delta2
+
+
+# carmona-durrleman method
+
+
+
+
+# Fourier method
+
     
