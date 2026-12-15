@@ -1,4 +1,5 @@
 import numpy as np
+from scipy.stats import norm
 
 def historical_vol(prices, days_per_year=252):
     """Annualized volatility from daily closing prices: std of daily log-returns times sqrt(252)."""
@@ -34,3 +35,49 @@ def ewma_corr(prices1, prices2, lam=0.94):
         var1 = lam * var1 + (1 - lam) * a ** 2
         var2 = lam * var2 + (1 - lam) * b ** 2
     return cov / np.sqrt(var1 * var2) # no sqrt(252): it would cancel out
+
+
+#implied volatility
+
+from spread_options.analytics import bs_call
+
+def bs_vega(S0, K, T, r, sigma):
+    d1 = (np.log(S0 / K) + (r + 0.5 * sigma**2) * T) / (sigma * np.sqrt(T))
+
+    return S0 * np.sqrt(T) * norm.pdf(d1)
+
+
+
+#implied volatility for simple call in BS model
+
+from spread_options.analytics import bs_call
+
+def bs_vega(S0, K, T, r, sigma):
+    d1 = (np.log(S0 / K) + (r + 0.5 * sigma**2) * T) / (sigma * np.sqrt(T))
+
+    return S0 * np.sqrt(T) * norm.pdf(d1)
+
+# we use here the Newton-Raphson method because we don't have to fix a certain interval of values (no dichotomy)
+# gradient descent with the parameter alpha = 1/vega^2 (convergence)
+def implied_vol_bs_call_NR(S0, K, T, r, market_price, err=1e-8, max_iter=100):
+    sigma_prev = 0
+    sigma = 0.5
+    n = 0
+    while abs(sigma - sigma_prev) > err:
+        sigma_prev = sigma
+        if bs_vega(S0, K, T, r, sigma) < 1e-12:
+            raise RuntimeError("Vega is too close to zero.")
+        sigma -= ((bs_call(S0, K, T, r, sigma) - market_price)/ bs_vega(S0, K, T, r, sigma))
+        n += 1
+        if sigma <= 0 or not np.isfinite(sigma):
+            raise RuntimeError("Invalid volatility.")
+        if n >= max_iter and abs(sigma - sigma_prev) > err:
+            raise RuntimeError("Newton-Raphson did not converge.")
+    return sigma
+
+
+#implied volatility for simple call in Heston model
+
+
+
+        
