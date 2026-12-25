@@ -1,7 +1,8 @@
 import numpy as np
 
-from spread_options.analytics import bjerksund_stensland_call, bs_call, exact_spread_call, kirk_call, kirk_deltas, margrabe_call, margrabe_deltas
-from spread_options.monte_carlo import mc_call, mc_spread_call, mc_spread_deltas
+from spread_options.analytics import bachelier_spread_call, bjerksund_stensland_call, bs_call, exact_spread_call, kirk_call, kirk_deltas, margrabe_call, margrabe_deltas
+from spread_options.models import bachelier_terminal_prices_from_shocks
+from spread_options.products import spread_call_payoff
 
 PARAMS = dict(S0=100.0, K=100.0, T=1.0, r=0.03, sigma=0.2)
 
@@ -88,3 +89,22 @@ def test_exact_spread_call_matches_mc():
     mc_price, std_err = mc_spread_call(**spread, n_paths=1_000_000)
     # 4. gap 0.023 = 1.7 standard errors: same price, MC noise only
     assert abs(exact - mc_price) < 3 * std_err
+
+
+
+def test_bachelier_spread_call_matches_mc():
+    # 1. vols in $: 30% of 80 = 24 and 35% of 75 = 26.25; T = 2 and K = 20 make sqrt(T) and the sign of d matter
+    S1_0, S2_0, K, T, r, sigma1, sigma2, rho = 80, 75, 20, 2, 0.03, 24, 26.25, 0.6
+    # 2. one million correlated shocks: Z2 = rho * Z1 + sqrt(1 - rho^2) * Z'
+    rng = np.random.default_rng(23)
+    Z1 = rng.standard_normal(1_000_000)
+    Z2 = rho * Z1 + np.sqrt(1 - rho**2) * rng.standard_normal(1_000_000)
+    # 3. final prices: each asset has its own drift in $ per year, so that its mean is S0 * exp(rT)
+    growth = (np.exp(r * T) - 1) / T
+    S1T = bachelier_terminal_prices_from_shocks(S1_0, T, S1_0 * growth, sigma1, Z1)
+    S2T = bachelier_terminal_prices_from_shocks(S2_0, T, S2_0 * growth, sigma2, Z2)
+    # 4. MC price = discounted average payoff, compared with the formula
+    discounted = np.exp(-r * T) * spread_call_payoff(S1T, S2T, K)
+    std_err = discounted.std(ddof=1) / np.sqrt(len(discounted))
+    exact = bachelier_spread_call(S1_0, S2_0, K, T, r, sigma1, sigma2, rho)
+    assert abs(discounted.mean() - exact) < 3 * std_err

@@ -216,6 +216,13 @@ def ldz_deltas(S1_0, S2_0, K, T, r, sigma1, sigma2, rho):
     return delta1, delta2
 
 
+def bachelier_spread_call(S1_0, S2_0, K, T, r, sigma1, sigma2, rho):
+    """Spread call under the Bachelier model (exact): sigma1 and sigma2 are in $ per year, not in %."""
+    m = (S1_0 - S2_0) * np.exp(r * T) # mean of the spread at maturity
+    s = np.sqrt(sigma1**2 + sigma2**2 - 2 * rho * sigma1 * sigma2) * np.sqrt(T) # its standard deviation
+    d = (m - K) / s # N(d) = probability of exercise
+    return np.exp(-r * T) * ((m - K) * norm.cdf(d) + s * norm.pdf(d))
+
 # carmona-durrleman method
 
 
