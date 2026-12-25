@@ -46,7 +46,7 @@ def simulate_bivariate_gbm_paths(S1_0, S2_0, mu, sigma1, sigma2, rho, obs_times,
     return S1, S2
 
 
-#modèle de bachelier
+# Bachelier model
 
 def bachelier_terminal_prices_from_shocks(S0, T, mu, sigma, Z):
     """Build terminal prices under the Bachelier model from given shocks."""
@@ -63,16 +63,9 @@ def simulate_bachelier_terminal_prices(S0, T, mu, sigma, n_paths=100_000, seed=2
 
 def bachelier_paths_from_shocks(S0, mu, sigma, obs_times, Z):
     """Build Bachelier paths at the observation dates from given shocks."""
-    n = len(obs_times)
-    St = np.zeros((Z.shape[0], n))
-    St[:, 0] = S0
-
-    for i in range(1, n):
-        dt = obs_times[i] - obs_times[i-1]
-        dS = mu * dt + sigma * np.sqrt(dt) * Z[:, i]
-        St[:, i] = St[:, i-1] + dS
-
-    return St
+    dt = np.diff(obs_times, prepend=0) # length of each step, counted from t = 0 (as in the GBM)
+    increments = mu * dt + sigma * np.sqrt(dt) * Z # moves in $, one per step and per scenario
+    return S0 + np.cumsum(increments, axis=1) # add the moves along time
 
 
 def simulate_bachelier_paths(S0, mu, sigma, obs_times, n_paths=100_000, seed=23):
@@ -99,21 +92,21 @@ def simulate_bivariate_bachelier_paths(S1_0, S2_0, mu, sigma1, sigma2, rho, obs_
     return S1, S2
 
 
-#modèle de Heston
+# Heston model
 
 def heston_paths_from_shocks(S0, mu, v0, kappa, theta, xi, obs_times, Z_S, Z_v):
-    """Build Heston paths from given correlated normal shocks."""
-    n = len(obs_times)
-    St = np.zeros((Z_S.shape[0], n))
-    vt = np.zeros((Z_v.shape[0], n))
-    St[:, 0] = S0
-    vt[:, 0] = v0
+    """Build Heston paths from given correlated normal shocks (needs small steps: v is frozen during a step)."""
+    dt = np.diff(obs_times, prepend=0) # length of each step, counted from t = 0 (as in the GBM)
+    St = np.zeros(Z_S.shape)
+    vt = np.zeros(Z_v.shape)
+    S, v = S0, v0 # values at t = 0, before the first step
 
-    for i in range(1, n):
-        dt = obs_times[i] - obs_times[i-1]
-        vt[:, i]= vt[:, i-1] + kappa*(theta-np.maximum(vt[:, i-1],0))*dt + xi*np.sqrt(np.maximum(vt[:, i-1],0)*dt)*Z_v[:,i]
-        St[:, i] = St[:, i-1]*np.exp((mu-np.maximum(vt[:, i-1],0)/2)*dt + np.sqrt(np.maximum(vt[:, i-1],0)*dt)*Z_S[:,i])
-    
+    for i in range(len(dt)):
+        v_pos = np.maximum(v, 0) # the variance can go slightly below 0: use 0 instead
+        S = S * np.exp((mu - v_pos / 2) * dt[i] + np.sqrt(v_pos * dt[i]) * Z_S[:, i])
+        v = v + kappa * (theta - v_pos) * dt[i] + xi * np.sqrt(v_pos * dt[i]) * Z_v[:, i]
+        St[:, i], vt[:, i] = S, v
+
     return St, vt
 
 
@@ -164,7 +157,7 @@ def simulate_bivariate_heston_paths(S1_0, S2_0, mu, v01, kappa1, theta1, xi1, v0
     return S1, S2, v1, v2
 
 
-#modèle de Merton
+# Merton Model
 
 def merton_terminal_prices_from_shocks(S0, T, mu, sigma, lambda_j, mu_j, sigma_j, Z, N, Z_j):
     """Build terminal prices under the Merton model from given shocks."""
@@ -184,14 +177,14 @@ def simulate_merton_terminal_prices(S0, T, mu, sigma, lambda_j, mu_j, sigma_j, n
 
 def merton_paths_from_shocks(S0, mu, sigma, lambda_j, mu_j, sigma_j, obs_times, Z, N, Z_j):
     """Build Merton paths at the observation dates from given shocks."""
-    n = len(obs_times)
-    St = np.zeros((Z.shape[0], n))
-    St[:, 0] = S0
-    
-    for i in range(1, n):
-        dt = obs_times[i] - obs_times[i-1]
-        St[:, i] = merton_terminal_prices_from_shocks(St[:, i-1], dt, mu, sigma, lambda_j, mu_j, sigma_j, Z[:, i], N[:, i], Z_j[:, i])
-        
+    dt = np.diff(obs_times, prepend=0) # length of each step, counted from t = 0 (as in the GBM)
+    St = np.zeros(Z.shape)
+    S = S0 # value at t = 0, before the first step
+
+    for i in range(len(dt)):
+        S = merton_terminal_prices_from_shocks(S, dt[i], mu, sigma, lambda_j, mu_j, sigma_j, Z[:, i], N[:, i], Z_j[:, i])
+        St[:, i] = S
+
     return St
 
 
